@@ -36,6 +36,15 @@ This is a single HTML file, so it embeds anywhere that accepts an iframe/URL:
 
 Because it's one file, you can also drop it into any static host by copying `index.html` alone.
 
+## Mini version (`mini.html`)
+
+A short strip for dashboards: your life in years (one square per year, split into decades) and
+this year of life in weeks, plus age, weeks left and % lived. It reads the birthday, lifespan and
+eras saved by `index.html` in the same browser, so it never needs its own copy of your data; the
+first time it opens in a browser with nothing saved, it asks for a birthday once.
+
+Embed it in Notion with `/embed` and `…/mini.html`; it fits a short, wide block.
+
 ## Customize
 
 All colors live in the `:root` CSS variables at the top of `index.html`

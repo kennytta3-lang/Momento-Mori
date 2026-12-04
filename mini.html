@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Memento Mori · mini</title>
+<style>
+  :root {
+    --bg: #0b0b0d;
+    --panel-2: #1b1b22;
+    --border: #2a2a33;
+    --text: #e8e8ec;
+    --muted: #8a8a96;
+    --lived: #c9c9d4;
+    --current: #ff4d4d;
+    --future: #2b2b34;
+    --font-mono: "SFMono-Regular", "JetBrains Mono", "Fira Code", ui-monospace, Menlo, Consolas, monospace;
+    --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, Helvetica, Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  body { display: flex; align-items: center; justify-content: center; }
+  .mini {
+    width: 100%;
+    max-width: 980px;
+    padding: 12px 16px;
+  }
+  .head, .sub {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 6px 14px;
+    flex-wrap: wrap;
+  }
+  .head { margin-bottom: 9px; }
+  .sub { margin: 10px 0 6px; }
+  .brand {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.32em;
+  }
+  .meta {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--muted);
+    letter-spacing: 0.03em;
+  }
+  .meta b { color: var(--text); font-weight: 600; }
+  .meta .left { color: var(--current); font-weight: 600; }
+  .legend { display: flex; gap: 12px; flex-wrap: wrap; justify-content: flex-end; margin-top: 8px; }
+  .legend span { display: inline-flex; align-items: center; gap: 5px; font-size: 10.5px; color: var(--muted); }
+  .legend i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+
+  /* Years: 8 decades of 10 squares */
+  .years { display: flex; flex-wrap: wrap; gap: 4px; }
+  .decade { display: flex; gap: 1px; flex: 1 1 0; min-width: 0; }
+  /* This year: 4 quarters of 13 weeks */
+  .weeks { display: flex; gap: 4px; }
+  .quarter { display: flex; gap: 2px; flex: 1 1 0; min-width: 0; }
+
+  .cell {
+    flex: 1 1 0;
+    min-width: 0;
+    aspect-ratio: 1 / 1;
+    border-radius: 2px;
+    background: var(--future);
+  }
+  .cell.lived { background: var(--lived); }
+  .cell.future-era { opacity: 0.42; }
+  .cell.current {
+    background: var(--current) !important;
+    opacity: 1;
+    box-shadow: 0 0 0 1px var(--bg), 0 0 0 2px var(--current);
+    position: relative;
+    z-index: 2;
+    animation: pulse 1.8s ease-in-out infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.25); }
+  }
+  @media (prefers-reduced-motion: reduce) { .cell.current { animation: none; } }
+
+  /* Narrow (phone): years wrap into two lines of 40 */
+  @media (max-width: 520px) {
+    .decade { flex: 1 1 calc(25% - 4px); }
+    .legend { display: none; }
+  }
+
+  /* First-run birthday box */
+  .setup { text-align: center; }
+  .setup p { margin: 0 0 10px; font-size: 12px; color: var(--muted); }
+  .setup form { display: inline-flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: center; }
+  .setup input, .setup button {
+    background: var(--panel-2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 8px;
+    padding: 7px 10px;
+    font-size: 13px;
+    font-family: var(--font-sans);
+    color-scheme: dark;
+  }
+  .setup button { cursor: pointer; }
+  .setup button:hover, .setup input:focus { border-color: var(--current); outline: none; }
+</style>
+</head>
+<body>
+<main class="mini" id="root" aria-live="polite"></main>
+
+<script>
+(function () {
+  // Same storage key and math as the full Memento Mori (index.html), so the
+  // mini shows the birthday, lifespan and life eras already saved there.
+  const STORE_KEY = "mementoMori.v1";
+  const WEEKS_PER_YEAR = 52;
+  const DAY = 86400000;
+  const MS_PER_WEEK = DAY * 7;
+  const DEFAULT_ERAS = [
+    { label: "Childhood & school", color: "#f5c542", start: "0", end: "18" },
+    { label: "Vanderbilt", color: "#caa9f0", start: "2020-08", end: "2023-08" },
+    { label: "Med school", color: "#5ab0ff", start: "2023-08", end: "now" },
+  ];
+  const root = document.getElementById("root");
+  const fmt = (n) => n.toLocaleString("en-US");
+  const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const safeColor = (c) => (/^#[0-9a-f]{3,8}$/i.test(c || "") ? c : "#cccccc");
+
+  function readSaved() {
+    try { return JSON.parse(localStorage.getItem(STORE_KEY) || "{}") || {}; }
+    catch (_) { return {}; }
+  }
+
+  // ---- Era boundaries: identical rules to the full page ----
+  function parseDateish(s) {
+    let m = s.match(/^(\d{4})-(\d{1,2})$/);
+    if (m) return new Date(+m[1], +m[2] - 1, 1);
+    m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+    if (m) return new Date(+m[1], +m[2] - 1, +m[3]);
+    const d = new Date(s);
+    return isNaN(d.getTime()) ? null : d;
+  }
+  function boundaryToWeek(raw, bday, now) {
+    if (raw == null) return null;
+    const s = String(raw).trim().toLowerCase();
+    if (s === "" || s === "now" || s === "present" || s === "today") {
+      return Math.max(0, Math.floor((now - bday) / MS_PER_WEEK));
+    }
+    if (/^\d+(\.\d+)?$/.test(s)) return Math.round(parseFloat(s) * WEEKS_PER_YEAR);
+    const d = parseDateish(s);
+    return d ? Math.floor((d - bday) / MS_PER_WEEK) : null;
+  }
+  function resolveEras(eras, bday, totalWeeks, now) {
+    const out = [];
+    for (const e of eras) {
+      const a = boundaryToWeek(e.start, bday, now);
+      const b = boundaryToWeek(e.end, bday, now);
+      if (a == null || b == null) continue;
+      const start = Math.max(0, a);
+      const end = Math.min(totalWeeks, b);
+      if (end <= start) continue;
+      out.push({ label: e.label || "Era", color: safeColor(e.color), start, end });
+    }
+    return out;
+  }
+  // Later eras win on overlap, as on the full page.
+  function eraAtWeek(resolved, w) {
+    let hit = null;
+    for (const r of resolved) if (w >= r.start && w < r.end) hit = r;
+    return hit;
+  }
+
+  function addYears(d, n) {
+    const x = new Date(d.getTime());
+    x.setFullYear(d.getFullYear() + n);
+    return x;
+  }
+  const weekIndex = (date, bday) => Math.floor((date - bday) / MS_PER_WEEK);
+
+  // The era that covers most of a date range (for a whole year square).
+  function majorityEra(resolved, bday, from, to) {
+    const tally = new Map();
+    for (let t = from.getTime() + 3.5 * DAY; t < to.getTime(); t += 7 * DAY) {
+      const e = eraAtWeek(resolved, weekIndex(new Date(t), bday));
+      if (e) tally.set(e, (tally.get(e) || 0) + 1);
+    }
+    let best = null, n = 0;
+    tally.forEach((v, k) => { if (v > n) { best = k; n = v; } });
+    return best;
+  }
+
+  function cellHtml(cls, era, title) {
+    const style = era ? ` style="background:${era.color}"` : "";
+    return `<i class="cell ${cls}"${style} title="${esc(title)}"></i>`;
+  }
+
+  function render() {
+    const saved = readSaved();
+    const now = new Date();
+    const bday = saved.birthday ? new Date(saved.birthday + "T00:00:00") : null;
+    if (!bday || isNaN(bday.getTime())) return renderSetup();
+
+    let years = parseInt(saved.lifespan, 10);
+    if (isNaN(years) || years < 1) years = 80;
+    const totalWeeks = years * WEEKS_PER_YEAR;
+    const eras = Array.isArray(saved.eras) ? saved.eras : DEFAULT_ERAS;
+    const resolved = resolveEras(eras, bday, totalWeeks, now);
+
+    // Stats use the full page's exact math, so the numbers match it.
+    const weeksLived = Math.max(0, Math.floor((now - bday) / MS_PER_WEEK));
+    const remaining = Math.max(0, totalWeeks - weeksLived);
+    const pct = (Math.min(weeksLived, totalWeeks) / totalWeeks) * 100;
+
+    // Calendar age and the week of this year of life (since the last birthday).
+    let age = now.getFullYear() - bday.getFullYear();
+    const m = now.getMonth() - bday.getMonth();
+    if (m < 0 || (m === 0 && now.getDate() < bday.getDate())) age--;
+    age = Math.max(0, age);
+    const lastBday = addYears(bday, age);
+    const nextBday = addYears(bday, age + 1);
+    const weekOfYear = Math.min(WEEKS_PER_YEAR - 1, Math.floor((now - lastBday) / MS_PER_WEEK));
+
+    // ---- Years strip ----
+    const yearCells = [];
+    for (let y = 0; y < years; y++) {
+      const from = addYears(bday, y), to = addYears(bday, y + 1);
+      const era = majorityEra(resolved, bday, from, to);
+      const span = `${from.getFullYear()}–${String(to.getFullYear()).slice(-2)}`;
+      const title = `Age ${y} · ${span}` + (era ? ` · ${era.label}` : "");
+      let cls = "";
+      if (y === age) cls = "current";
+      else if (y < age) cls = era ? "" : "lived";
+      else cls = era ? "future-era" : "";
+      yearCells.push(cellHtml(cls, era, title));
+    }
+    const decades = [];
+    for (let i = 0; i < yearCells.length; i += 10) {
+      decades.push(`<div class="decade">${yearCells.slice(i, i + 10).join("")}</div>`);
+    }
+
+    // ---- This-year strip (52 weeks since the last birthday) ----
+    const weekCells = [];
+    for (let w = 0; w < WEEKS_PER_YEAR; w++) {
+      const start = new Date(lastBday.getTime() + w * MS_PER_WEEK);
+      const era = eraAtWeek(resolved, weekIndex(new Date(start.getTime() + 3.5 * DAY), bday));
+      const dateStr = start.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+      const title = `Week ${w + 1} of age ${age} · ${dateStr}` + (era ? ` · ${era.label}` : "");
+      let cls = "";
+      if (w === weekOfYear) cls = "current";
+      else if (w < weekOfYear) cls = era ? "" : "lived";
+      else cls = era ? "future-era" : "";
+      weekCells.push(cellHtml(cls, era, title));
+    }
+    const quarters = [];
+    for (let i = 0; i < WEEKS_PER_YEAR; i += 13) {
+      quarters.push(`<div class="quarter">${weekCells.slice(i, i + 13).join("")}</div>`);
+    }
+
+    // Legend: the eras that appear on the map (deduped by label), like the full page.
+    const seen = new Set();
+    const legend = resolved
+      .filter((r) => (seen.has(r.label) ? false : seen.add(r.label)))
+      .map((r) => `<span><i style="background:${r.color}"></i>${esc(r.label)}</span>`)
+      .join("");
+
+    const daysToBday = Math.ceil((nextBday - now) / DAY);
+
+    root.innerHTML = `
+      <div class="head">
+        <span class="brand">MEMENTO MORI</span>
+        <span class="meta">age <b>${age}</b> · <span class="left">${fmt(remaining)} weeks left</span> · ${pct.toFixed(1)}% lived</span>
+      </div>
+      <div class="years" role="img" aria-label="Life in years: ${age} of ${years} lived">${decades.join("")}</div>
+      <div class="sub">
+        <span class="meta">this year · week <b>${weekOfYear + 1}</b> of 52 · ${daysToBday} days to ${age + 1}</span>
+      </div>
+      <div class="weeks" role="img" aria-label="This year in weeks: week ${weekOfYear + 1} of 52">${quarters.join("")}</div>
+      <div class="legend">${legend}</div>`;
+  }
+
+  function renderSetup() {
+    root.innerHTML = `
+      <div class="setup">
+        <p><span class="brand">MEMENTO MORI</span></p>
+        <p>No saved birthday in this browser yet. Enter it once and the mini remembers it.</p>
+        <form id="setup">
+          <input type="date" id="bd" required aria-label="Birthday" />
+          <button type="submit">Save</button>
+        </form>
+      </div>`;
+    document.getElementById("setup").addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const v = document.getElementById("bd").value;
+      if (!v) return;
+      const saved = readSaved();
+      saved.birthday = v;
+      if (!saved.lifespan) saved.lifespan = "80";
+      try { localStorage.setItem(STORE_KEY, JSON.stringify(saved)); } catch (_) {}
+      render();
+    });
+  }
+
+  // Edits made in the full Memento Mori (same browser) show up here live.
+  window.addEventListener("storage", (e) => { if (e.key === STORE_KEY) render(); });
+  // Roll over to the next week without a reload.
+  setInterval(render, 15 * 60 * 1000);
+  render();
+})();
+</script>
+</body>
+</html>
